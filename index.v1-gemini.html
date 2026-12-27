@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>左右脚互蹬 · 多 AI 协作引擎动画测试 (1080p / 6s Seamless Loop)</title>
+  <style>
+    :root {
+      --bg: #07090f;
+      --panel: rgba(15, 20, 32, 0.86);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --amber: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 20%, #0f172a 0%, var(--bg) 55%, #04060a 100%);
+      color: var(--text);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 16px;
+    }
+
+    .stage-shell {
+      width: min(1240px, 96vw);
+      background: #05070c;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #080b12;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .rec-badge {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(127, 29, 29, 0.85);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      backdrop-filter: blur(8px);
+    }
+
+    .rec-badge.active {
+      display: inline-flex;
+    }
+
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button, select {
+      appearance: none;
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--text);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+
+    button:hover, select:hover {
+      background: rgba(51, 65, 85, 0.9);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-export {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(245, 158, 11, 0.24));
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #f8fafc;
+    }
+
+    .btn-export:hover {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.36), rgba(245, 158, 11, 0.36));
+    }
+
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .phase-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      font-weight: 600;
+    }
+
+    .scrubber {
+      width: 100%;
+      height: 4px;
+      background: rgba(148, 163, 184, 0.14);
+      position: relative;
+      cursor: pointer;
+    }
+
+    .scrubber-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald), var(--amber), var(--cyan));
+    }
+
+    .status-line {
+      width: min(1240px, 96vw);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-shell">
+    <div class="canvas-wrap">
+      <!-- Internal pixel resolution locked to 1920x1080; display scaling is CSS-only (GPT audit #4) -->
+      <canvas id="stage" width="1920" height="1080"></canvas>
+      <div id="recBadge" class="rec-badge">
+        <span class="rec-dot"></span>
+        <span id="recText">正在录制 6.0s 1080p WebM...</span>
+      </div>
+    </div>
+
+    <div class="scrubber" id="scrubber" title="点击跳转到指定相位">
+      <div class="scrubber-fill" id="scrubberFill"></div>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button id="btnToggle">暂停</button>
+        <button id="btnRestart">归零重播</button>
+        <select id="speedSelect" aria-label="播放倍速">
+          <option value="0.5">0.5x 慢放</option>
+          <option value="1" selected>1.0x 原速</option>
+          <option value="1.5">1.5x 加速</option>
+        </select>
+        <button id="btnExport" class="btn-export" disabled>导出 6s 1080p WebM（达芬奇可用）</button>
+      </div>
+      <div class="meta">
+        <span id="phasePill" class="phase-pill">01 · GEMINI 提示词优化</span>
+        <span id="timeReadout">t = 0.00s / 6.00s</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="status-line">
+    <span id="statusMsg">正在解码 Nano Banana 高清底图...</span>
+    <span>架构：Gemini 分镜 + GPT-6-Luna 数学无缝循环审查 + Nano Banana 底图 · 待 Claude 视觉精修</span>
+  </div>
+
+  <script src="backdrop-data.js"></script>
+  <script>
+    (() => {
+      const DURATION = 6.0; // Total seamless cycle length in seconds
+      const TWO_PI = Math.PI * 2;
+      const W = 1920;
+      const H = 1080;
+
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const btnToggle = document.getElementById('btnToggle');
+      const btnRestart = document.getElementById('btnRestart');
+      const speedSelect = document.getElementById('speedSelect');
+      const btnExport = document.getElementById('btnExport');
+      const phasePill = document.getElementById('phasePill');
+      const timeReadout = document.getElementById('timeReadout');
+      const scrubber = document.getElementById('scrubber');
+      const scrubberFill = document.getElementById('scrubberFill');
+      const recBadge = document.getElementById('recBadge');
+      const recText = document.getElementById('recText');
+      const statusMsg = document.getElementById('statusMsg');
+
+      // --- Node Layout (1920 x 1080 coordinate space) ---
+      const CORE = { x: 960, y: 548 };
+      const NODES = [
+        {
+          id: 'gemini',
+          label: 'GEMINI',
+          sub: '提示词审查 · 调度',
+          x: 410,
+          y: 340,
+          color: '#38bdf8',
+          glow: 'rgba(56, 189, 248, 0.55)',
+          centerU: 0.125,
+        },
+        {
+          id: 'gpt',
+          label: 'GPT-6',
+          sub: '跨厂商逻辑审查',
+          x: 1510,
+          y: 340,
+          color: '#34d399',
+          glow: 'rgba(52, 211, 153, 0.55)',
+          centerU: 0.375,
+        },
+        {
+          id: 'claude',
+          label: 'CLAUDE',
+          sub: '视觉审美 · 美工精修',
+          x: 960,
+          y: 865,
+          color: '#f59e0b',
+          glow: 'rgba(245, 158, 11, 0.58)',
+          centerU: 0.625,
+        },
+      ];
+
+      // Curved Bezier relay routes forming a closed loop through the central core
+      const ROUTES = [
+        {
+          // 0.00 -> 0.25: Gemini -> GPT
+          from: NODES[0],
+          to: NODES[1],
+          c1: { x: 760, y: 170 },
+          c2: { x: 1160, y: 170 },
+          color: '#38bdf8',
+          startU: 0.0,
+          spanU: 0.25,
+        },
+        {
+          // 0.25 -> 0.50: GPT -> Claude
+          from: NODES[1],
+          to: NODES[2],
+          c1: { x: 1530, y: 650 },
+          c2: { x: 1270, y: 860 },
+          color: '#34d399',
+          startU: 0.25,
+          spanU: 0.25,
+        },
+        {
+          // 0.50 -> 0.75: Claude -> Core
+          from: NODES[2],
+          to: CORE,
+          c1: { x: 840, y: 745 },
+          c2: { x: 880, y: 635 },
+          color: '#f59e0b',
+          startU: 0.50,
+          spanU: 0.25,
+        },
+        {
+          // 0.75 -> 1.00: Core -> Gemini (closes loop seamlessly at u=1 -> u=0)
+          from: CORE,
+          to: NODES[0],
+          c1: { x: 730, y: 515 },
+          c2: { x: 540, y: 455 },
+          color: '#a78bfa',
+          startU: 0.75,
+          spanU: 0.25,
+        },
+      ];
+
+      // Deterministic ambient dust specs (no Math.random inside render loop)
+      const DUST = Array.from({ length: 42 }, (_, i) => {
+        const s1 = Math.sin(i * 12.9898) * 43758.5453;
+        const s2 = Math.sin(i * 78.233 + 1.7) * 43758.5453;
+        const s3 = Math.sin(i * 37.719 + 4.3) * 43758.5453;
+        return {
+          bx: (s1 - Math.floor(s1)) * W,
+          by: (s2 - Math.floor(s2)) * H,
+          r: 1.2 + (s3 - Math.floor(s3)) * 2.4,
+          ampX: 16 + (i % 5) * 8,
+          ampY: 12 + (i % 4) * 7,
+          phase: (i / 42) * TWO_PI,
+          hue: i % 3 === 0 ? '#38bdf8' : i % 3 === 1 ? '#34d399' : '#fbbf24',
+        };
+      });
+
+      // --- Pure Periodic Math Helpers (C1 continuous at u=0 and u=1, GPT audit #1) ---
+      function wrapU(u) {
+        return ((u % 1) + 1) % 1;
+      }
+
+      function periodicDist(u, center) {
+        const d = Math.abs(wrapU(u) - wrapU(center));
+        return Math.min(d, 1 - d);
+      }
+
+      function periodicBump(u, center, halfWidth) {
+        const d = periodicDist(u, center);
+        if (d >= halfWidth) return 0;
+        return 0.5 * (1 + Math.cos((Math.PI * d) / halfWidth));
+      }
+
+      function easeInOutSine(x) {
+        return 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, x))));
+      }
+
+      function cubicBezier(p0, p1, p2, p3, t) {
+        const mt = 1 - t;
+        const mt2 = mt * mt;
+        const t2 = t * t;
+        return {
+          x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
+          y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y,
+        };
+      }
+
+      // --- Playback & Recording State (strictly time-driven, GPT audit #2) ---
+      let backdropImg = null;
+      let isPlaying = true;
+      let isRecording = false;
+      let speed = 1.0;
+      let elapsedSec = 0;
+      let lastFrameNow = performance.now();
+
+      // --- Draw Helpers ---
+      function drawBackdrop(u) {
+        ctx.fillStyle = '#080b12';
+        ctx.fillRect(0, 0, W, H);
+
+        if (backdropImg) {
+          // Subtle periodic breathing zoom (identical at u=0 and u=1)
+          const zoom = 1.015 + 0.01 * Math.sin(u * TWO_PI);
+          const dw = W * zoom;
+          const dh = H * zoom;
+          const dx = (W - dw) * 0.5;
+          const dy = (H - dh) * 0.5;
+          ctx.save();
+          ctx.globalAlpha = 0.92;
+          ctx.drawImage(backdropImg, dx, dy, dw, dh);
+          ctx.restore();
+        }
+
+        // Soft center vignette for foreground contrast
+        const vig = ctx.createRadialGradient(CORE.x, CORE.y, 120, CORE.x, CORE.y, 1080);
+        vig.addColorStop(0, 'rgba(8, 12, 22, 0.12)');
+        vig.addColorStop(0.65, 'rgba(6, 9, 16, 0.36)');
+        vig.addColorStop(1, 'rgba(4, 6, 11, 0.72)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      function drawAmbientDust(u) {
+        ctx.save();
+        for (const p of DUST) {
+          const x = p.bx + Math.cos(u * TWO_PI + p.phase) * p.ampX;
+          const y = p.by + Math.sin(u * TWO_PI + p.phase) * p.ampY;
+          const alpha = 0.12 + 0.22 * (0.5 + 0.5 * Math.sin(u * TWO_PI * 2 + p.phase));
+          ctx.fillStyle = p.hue;
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.arc(x, y, p.r, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawHeader(u) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+        ctx.font = '600 22px "Segoe UI", "PingFang SC", sans-serif';
+        ctx.fillText('MULTI-AI RELAY ENGINE  ·  左右脚互蹬协同测试', W / 2, 74);
+
+        // Subtle periodic underline glow
+        const pulse = 0.45 + 0.35 * Math.sin(u * TWO_PI);
+        const grad = ctx.createLinearGradient(680, 92, 1240, 92);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+        grad.addColorStop(0.3, `rgba(56, 189, 248, ${pulse})`);
+        grad.addColorStop(0.5, `rgba(52, 211, 153, ${pulse})`);
+        grad.addColorStop(0.7, `rgba(245, 158, 11, ${pulse})`);
+        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(680, 90, 560, 2);
+        ctx.restore();
+      }
+
+      function drawRoutesAndParticles(u) {
+        for (const r of ROUTES) {
+          // Base track curve
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(r.from.x, r.from.y);
+          ctx.bezierCurveTo(r.c1.x, r.c1.y, r.c2.x, r.c2.y, r.to.x, r.to.y);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 10]);
+          ctx.lineDashOffset = -u * 180; // Multiple of 18 (8+10) => exact seamless wrap!
+          ctx.stroke();
+          ctx.restore();
+
+          // Active stage energy intensity (smooth periodic envelope)
+          const activeIntensity = periodicBump(u, r.startU + r.spanU * 0.5, 0.18);
+          if (activeIntensity > 0.01) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(r.from.x, r.from.y);
+            ctx.bezierCurveTo(r.c1.x, r.c1.y, r.c2.x, r.c2.y, r.to.x, r.to.y);
+            ctx.strokeStyle = r.color;
+            ctx.globalAlpha = 0.45 * activeIntensity;
+            ctx.lineWidth = 4 + 3 * activeIntensity;
+            ctx.shadowColor = r.color;
+            ctx.shadowBlur = 22;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Stream of 7 deterministic particles along the active window
+          const relU = wrapU(u - r.startU);
+          if (relU <= r.spanU + 0.08) {
+            for (let i = 0; i < 7; i++) {
+              const offset = i * 0.016;
+              const localT = (relU - offset) / r.spanU;
+              if (localT < 0 || localT > 1) continue;
+              const eased = easeInOutSine(localT);
+              const pt = cubicBezier(r.from, r.c1, r.c2, r.to, eased);
+              const edgeFade = Math.sin(localT * Math.PI);
+              const radius = (i === 0 ? 10 : 7.5 - i * 0.75) * (0.6 + 0.4 * edgeFade);
+
+              ctx.save();
+              ctx.fillStyle = i === 0 ? '#ffffff' : r.color;
+              ctx.globalAlpha = edgeFade * (i === 0 ? 0.98 : 0.75 - i * 0.08);
+              ctx.shadowColor = r.color;
+              ctx.shadowBlur = i === 0 ? 28 : 16;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, radius, 0, TWO_PI);
+              ctx.fill();
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      function drawNode(node, u) {
+        const energy = periodicBump(u, node.centerU, 0.18);
+        const baseR = 88;
+        const pulseR = baseR + energy * 12;
+
+        ctx.save();
+        ctx.translate(node.x, node.y);
+
+        // Ambient halo bloom
+        const halo = ctx.createRadialGradient(0, 0, 20, 0, 0, 170 + energy * 60);
+        halo.addColorStop(0, node.glow);
+        halo.addColorStop(0.5, 'rgba(15, 23, 42, 0.15)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = 0.25 + 0.75 * energy;
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, 230, 0, TWO_PI);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // Node-specific signature motion effect
+        if (node.id === 'gpt' && energy > 0.02) {
+          // Radar scan rings for logic audit
+          for (let k = 0; k < 2; k++) {
+            const prog = wrapU((u - 0.25) * 4 + k * 0.5);
+            const rr = baseR + prog * 115;
+            ctx.save();
+            ctx.strokeStyle = node.color;
+            ctx.globalAlpha = (1 - prog) * energy * 0.85;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, rr, 0, TWO_PI);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (node.id === 'claude' && energy > 0.02) {
+          // Aesthetic concentric petal arcs
+          ctx.save();
+          ctx.rotate(u * TWO_PI);
+          for (let k = 0; k < 6; k++) {
+            ctx.rotate(TWO_PI / 6);
+            ctx.strokeStyle = node.color;
+            ctx.globalAlpha = 0.65 * energy;
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, pulseR + 28, -0.25, 0.25);
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else if (node.id === 'gemini' && energy > 0.02) {
+          // Orbital precision ticks
+          ctx.save();
+          ctx.rotate(-u * TWO_PI);
+          ctx.strokeStyle = node.color;
+          ctx.globalAlpha = 0.75 * energy;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([14, 14]);
+          ctx.beginPath();
+          ctx.arc(0, 0, pulseR + 24, 0, TWO_PI);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Rotating outer mechanical ring (exact 1 full revolution per 6s loop!)
+        ctx.save();
+        ctx.rotate(u * TWO_PI * (node.id === 'gpt' ? -1 : 1));
+        ctx.strokeStyle = node.color;
+        ctx.globalAlpha = 0.35 + 0.55 * energy;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, pulseR + 10, 0, Math.PI * 1.35);
+        ctx.stroke();
+        ctx.restore();
+
+        // Dark glass body
+        const bodyGrad = ctx.createLinearGradient(-baseR, -baseR, baseR, baseR);
+        bodyGrad.addColorStop(0, 'rgba(18, 25, 41, 0.96)');
+        bodyGrad.addColorStop(1, 'rgba(9, 13, 24, 0.96)');
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, pulseR, 0, TWO_PI);
+        ctx.fill();
+
+        // Crisp rim
+        ctx.strokeStyle = node.color;
+        ctx.lineWidth = 2.5 + energy * 2.5;
+        ctx.shadowColor = node.color;
+        ctx.shadowBlur = 10 + energy * 22;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Labels
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 30px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(node.label, 0, -4);
+
+        ctx.fillStyle = energy > 0.35 ? node.color : '#94a3b8';
+        ctx.font = '500 17px "Segoe UI", "PingFang SC", sans-serif';
+        ctx.fillText(node.sub, 0, 28);
+
+        ctx.restore();
+      }
+
+      function drawCore(u) {
+        const outputEnergy = periodicBump(u, 0.85, 0.2);
+        const r = 122 + outputEnergy * 16;
+
+        ctx.save();
+        ctx.translate(CORE.x, CORE.y);
+
+        // Outer harmonic waveform ring (exact integer cycles so u=0 matches u=1)
+        const bars = 48;
+        for (let i = 0; i < bars; i++) {
+          const angle = (i / bars) * TWO_PI + u * TWO_PI;
+          const wave = Math.sin(i * 0.65 - u * TWO_PI * 3) * 0.5 + 0.5;
+          const len = 12 + wave * (18 + outputEnergy * 46);
+          const x1 = Math.cos(angle) * (r + 18);
+          const y1 = Math.sin(angle) * (r + 18);
+          const x2 = Math.cos(angle) * (r + 18 + len);
+          const y2 = Math.sin(angle) * (r + 18 + len);
+
+          ctx.strokeStyle = i % 3 === 0 ? '#38bdf8' : i % 3 === 1 ? '#34d399' : '#f59e0b';
+          ctx.globalAlpha = 0.28 + 0.68 * outputEnergy;
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        // Output shockwave ring during 4.5-6.0s
+        if (outputEnergy > 0.02) {
+          const waveProg = wrapU((u - 0.72) * 3.5);
+          ctx.save();
+          ctx.strokeStyle = '#a78bfa';
+          ctx.globalAlpha = (1 - waveProg) * outputEnergy * 0.8;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 25 + waveProg * 145, 0, TWO_PI);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Core disc
+        const coreGrad = ctx.createRadialGradient(0, -30, 15, 0, 0, r);
+        coreGrad.addColorStop(0, '#1e293b');
+        coreGrad.addColorStop(0.7, '#0f172a');
+        coreGrad.addColorStop(1, '#070b14');
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TWO_PI);
+        ctx.fill();
+
+        // Gradient border ring
+        const rimGrad = ctx.createLinearGradient(-r, -r, r, r);
+        rimGrad.addColorStop(0, '#38bdf8');
+        rimGrad.addColorStop(0.5, '#34d399');
+        rimGrad.addColorStop(1, '#f59e0b');
+        ctx.strokeStyle = rimGrad;
+        ctx.lineWidth = 4 + outputEnergy * 3;
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 16 + outputEnergy * 24;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Core text
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 32px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText('OUTPUT', 0, -6);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '500 18px "Segoe UI", "PingFang SC", sans-serif';
+        ctx.fillText('1080P · 60FPS · LOOP', 0, 26);
+
+        // Live progress arc inside core
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 14, -Math.PI / 2, -Math.PI / 2 + u * TWO_PI);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawStageFooter(u) {
+        const stages = [
+          { label: '01 GEMINI · 拆解优化', color: '#38bdf8', center: 0.125 },
+          { label: '02 GPT-6 · 逻辑审查', color: '#34d399', center: 0.375 },
+          { label: '03 CLAUDE · 审美美工', color: '#f59e0b', center: 0.625 },
+          { label: '04 CORE · 成片回流', color: '#a78bfa', center: 0.875 },
+        ];
+
+        const startX = 290;
+        const step = 446;
+        const y = 1022;
+
+        ctx.save();
+        ctx.textAlign = 'center';
+        for (let i = 0; i < stages.length; i++) {
+          const st = stages[i];
+          const active = periodicBump(u, st.center, 0.16);
+          const x = startX + i * step;
+
+          ctx.fillStyle = active > 0.3 ? st.color : 'rgba(148, 163, 184, 0.45)';
+          ctx.font = `${active > 0.3 ? 700 : 500} 18px "Segoe UI", "PingFang SC", sans-serif`;
+          ctx.fillText(st.label, x, y);
+
+          ctx.fillStyle = st.color;
+          ctx.globalAlpha = 0.2 + 0.8 * active;
+          ctx.fillRect(x - 72, y + 12, 144, 3);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+      }
+
+      function renderAt(sec) {
+        const t = ((sec % DURATION) + DURATION) % DURATION;
+        const u = t / DURATION;
+
+        drawBackdrop(u);
+        drawAmbientDust(u);
+        drawHeader(u);
+        drawRoutesAndParticles(u);
+        for (const n of NODES) drawNode(n, u);
+        drawCore(u);
+        drawStageFooter(u);
+
+        // Update UI readouts
+        timeReadout.textContent = `t = ${t.toFixed(2)}s / ${DURATION.toFixed(2)}s`;
+        scrubberFill.style.width = `${(u * 100).toFixed(2)}%`;
+
+        if (u < 0.25) phasePill.textContent = '01 · GEMINI 提示词优化';
+        else if (u < 0.5) phasePill.textContent = '02 · GPT-6 逻辑审查';
+        else if (u < 0.75) phasePill.textContent = '03 · CLAUDE 视觉美工';
+        else phasePill.textContent = '04 · CORE 成品输出回流';
+      }
+
+      function tick(now) {
+        const dt = Math.min(0.1, (now - lastFrameNow) / 1000);
+        lastFrameNow = now;
+        if (isPlaying) {
+          elapsedSec = (elapsedSec + dt * (isRecording ? 1.0 : speed)) % DURATION;
+        }
+        renderAt(elapsedSec);
+        requestAnimationFrame(tick);
+      }
+
+      // --- Controls ---
+      btnToggle.addEventListener('click', () => {
+        if (isRecording) return;
+        isPlaying = !isPlaying;
+        btnToggle.textContent = isPlaying ? '暂停' : '继续播放';
+      });
+
+      btnRestart.addEventListener('click', () => {
+        if (isRecording) return;
+        elapsedSec = 0;
+        renderAt(0);
+      });
+
+      speedSelect.addEventListener('change', (e) => {
+        speed = parseFloat(e.target.value) || 1.0;
+      });
+
+      scrubber.addEventListener('click', (e) => {
+        if (isRecording) return;
+        const rect = scrubber.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        elapsedSec = ratio * DURATION;
+        renderAt(elapsedSec);
+      });
+
+      // --- 6.0s 1080p WebM Recorder (GPT audit #3 & #4) ---
+      btnExport.addEventListener('click', () => {
+        if (isRecording) return;
+        if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+          statusMsg.textContent = '当前浏览器不支持 MediaRecorder / captureStream 导出。';
+          return;
+        }
+
+        const mimeCandidates = [
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm',
+        ];
+        const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+
+        isRecording = true;
+        isPlaying = true;
+        elapsedSec = 0;
+        lastFrameNow = performance.now();
+        renderAt(0);
+
+        btnExport.disabled = true;
+        btnToggle.disabled = true;
+        btnRestart.disabled = true;
+        speedSelect.disabled = true;
+        recBadge.classList.add('active');
+        recText.textContent = '正在录制 6.0s 1080p WebM（8 Mbps）...';
+        statusMsg.textContent = '录制中：请勿最小化窗口，6 秒后自动下载 WebM 视频。';
+
+        const stream = canvas.captureStream(60);
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, {
+          ...(mimeType ? { mimeType } : {}),
+          videoBitsPerSecond: 8_000_000,
+        });
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'ai-relay-6s-1080p.webm';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+          isRecording = false;
+          btnExport.disabled = false;
+          btnToggle.disabled = false;
+          btnRestart.disabled = false;
+          speedSelect.disabled = false;
+          recBadge.classList.remove('active');
+          statusMsg.textContent = `导出完成：ai-relay-6s-1080p.webm（${(blob.size / 1024 / 1024).toFixed(2)} MB），可直接导入达芬奇！`;
+        };
+
+        recorder.start();
+        setTimeout(() => {
+          if (recorder.state !== 'inactive') recorder.stop();
+        }, DURATION * 1000);
+      });
+
+      // --- Boot after backdrop image decodes (GPT audit #4) ---
+      async function boot() {
+        try {
+          if (window.BACKDROP_DATA_URI) {
+            const img = new Image();
+            img.src = window.BACKDROP_DATA_URI;
+            await img.decode();
+            backdropImg = img;
+            statusMsg.textContent = 'Nano Banana 底图已解码就绪 · 1920×1080 无缝循环运行中。';
+          } else {
+            statusMsg.textContent = '未检测到外置底图，已启用纯色背景运行。';
+          }
+        } catch (err) {
+          statusMsg.textContent = '底图解码失败，已降级为深色画布运行。';
+        }
+        btnExport.disabled = false;
+        lastFrameNow = performance.now();
+        requestAnimationFrame(tick);
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
