@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-AI Relay Engine · 6s Seamless Loop · 1080p</title>
+  <style>
+    :root {
+      --bg: #05060a;
+      --ink: #e7ebf3;
+      --ink-2: #9aa3b5;
+      --ink-3: #5b6476;
+      --line: rgba(231, 235, 243, 0.08);
+      --line-2: rgba(231, 235, 243, 0.14);
+      --gemini: #7cc4ff;
+      --gpt: #6fe3b5;
+      --claude: #f2b46b;
+      --core: #b9a6ff;
+      --mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+      --sans: "Inter", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px;
+      gap: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .stage-shell {
+      width: min(1240px, 96vw);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #07080d;
+      border: 1px solid var(--line);
+      box-shadow: 0 40px 120px -20px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #07080d;
+    }
+
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .rec-badge {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 11px;
+      border-radius: 6px;
+      background: rgba(10, 10, 14, 0.72);
+      border: 1px solid rgba(255, 96, 96, 0.35);
+      color: #ffb4b4;
+      font: 500 11px/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      backdrop-filter: blur(10px);
+    }
+    .rec-badge.active { display: inline-flex; }
+    .rec-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #ff5a5a; box-shadow: 0 0 8px #ff5a5a;
+      animation: blink 1s steps(2, start) infinite;
+    }
+    @keyframes blink { to { visibility: hidden; } }
+
+    .scrubber {
+      position: relative;
+      height: 2px;
+      background: var(--line);
+      cursor: pointer;
+    }
+    .scrubber::before {
+      content: "";
+      position: absolute;
+      inset: -6px 0;
+    }
+    .scrubber-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--gemini), var(--gpt), var(--claude), var(--core));
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: #090a10;
+    }
+
+    .btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    button, select {
+      appearance: none;
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--line-2);
+      border-radius: 7px;
+      padding: 7px 12px;
+      font: 500 12.5px/1 var(--sans);
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    select { padding-right: 12px; }
+    select option { background: #0d0f16; }
+    button:hover, select:hover { background: rgba(231, 235, 243, 0.05); border-color: rgba(231, 235, 243, 0.26); }
+    button:focus-visible, select:focus-visible { outline: 1px solid var(--gemini); outline-offset: 2px; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-export {
+      color: #0a0b10;
+      background: var(--ink);
+      border-color: var(--ink);
+      font-weight: 600;
+    }
+    .btn-export:hover { background: #ffffff; border-color: #ffffff; }
+
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font: 500 11.5px/1 var(--mono);
+      color: var(--ink-2);
+      letter-spacing: 0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+    .phase-pill {
+      padding: 5px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--line-2);
+      color: var(--ink);
+    }
+
+    .status-line {
+      width: min(1240px, 96vw);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font: 400 11.5px/1.5 var(--mono);
+      color: var(--ink-3);
+      letter-spacing: 0.02em;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-shell">
+    <div class="canvas-wrap">
+      <!-- Internal pixel resolution locked to 1920x1080; display scaling is CSS-only -->
+      <canvas id="stage" width="1920" height="1080"></canvas>
+      <div id="recBadge" class="rec-badge">
+        <span class="rec-dot"></span>
+        <span id="recText">REC · 6.0s · 1080p</span>
+      </div>
+    </div>
+
+    <div class="scrubber" id="scrubber" title="点击跳转到指定相位">
+      <div class="scrubber-fill" id="scrubberFill"></div>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button id="btnToggle">暂停</button>
+        <button id="btnRestart">归零</button>
+        <select id="speedSelect" aria-label="播放倍速">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1.0×</option>
+          <option value="1.5">1.5×</option>
+        </select>
+        <button id="btnExport" class="btn-export" disabled>导出 6s · 1080p WebM</button>
+      </div>
+      <div class="meta">
+        <span id="phasePill" class="phase-pill">01 · GEMINI</span>
+        <span id="timeReadout">0.00 / 6.00s</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="status-line">
+    <span id="statusMsg">正在解码底图…</span>
+    <span>Gemini 分镜 · GPT-6-Luna 循环审查 · Nano Banana 底图 · Claude 视觉精修</span>
+  </div>
+
+  <script src="backdrop-data.js"></script>
+  <script>
+    (() => {
+      const DURATION = 6.0; // Total seamless cycle length (seconds) — unchanged
+      const TWO_PI = Math.PI * 2;
+      const W = 1920;
+      const H = 1080;
+
+      const MONO = '"JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace';
+      const SANS = '"Inter", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const btnToggle = document.getElementById('btnToggle');
+      const btnRestart = document.getElementById('btnRestart');
+      const speedSelect = document.getElementById('speedSelect');
+      const btnExport = document.getElementById('btnExport');
+      const phasePill = document.getElementById('phasePill');
+      const timeReadout = document.getElementById('timeReadout');
+      const scrubber = document.getElementById('scrubber');
+      const scrubberFill = document.getElementById('scrubberFill');
+      const recBadge = document.getElementById('recBadge');
+      const recText = document.getElementById('recText');
+      const statusMsg = document.getElementById('statusMsg');
+
+      // --- Refined palette: desaturated, luminous, film-like ---
+      const C = {
+        gemini: [124, 196, 255],
+        gpt: [111, 227, 181],
+        claude: [242, 180, 107],
+        core: [185, 166, 255],
+        ink: [231, 235, 243],
+      };
+      const rgba = (c, a) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+
+      // --- Layout (1920 x 1080) — positions unchanged ---
+      const CORE = { x: 960, y: 548 };
+      const NODES = [
+        { id: 'gemini', idx: '01', label: 'GEMINI', sub: '提示词审查 · 调度', x: 410, y: 340, c: C.gemini, centerU: 0.125, dir: -1 },
+        { id: 'gpt', idx: '02', label: 'GPT-6', sub: '跨厂商逻辑审查', x: 1510, y: 340, c: C.gpt, centerU: 0.375, dir: 1 },
+        { id: 'claude', idx: '03', label: 'CLAUDE', sub: '视觉审美 · 美工精修', x: 960, y: 865, c: C.claude, centerU: 0.625, dir: 1 },
+      ];
+
+      const ROUTES = [
+        { from: NODES[0], to: NODES[1], c1: { x: 760, y: 170 }, c2: { x: 1160, y: 170 }, cA: C.gemini, cB: C.gpt, startU: 0.0, spanU: 0.25 },
+        { from: NODES[1], to: NODES[2], c1: { x: 1530, y: 650 }, c2: { x: 1270, y: 860 }, cA: C.gpt, cB: C.claude, startU: 0.25, spanU: 0.25 },
+        { from: NODES[2], to: CORE, c1: { x: 840, y: 745 }, c2: { x: 880, y: 635 }, cA: C.claude, cB: C.core, startU: 0.5, spanU: 0.25 },
+        { from: CORE, to: NODES[0], c1: { x: 730, y: 515 }, c2: { x: 540, y: 455 }, cA: C.core, cB: C.gemini, startU: 0.75, spanU: 0.25 },
+      ];
+
+      // Deterministic hash (no Math.random in the render loop)
+      const hash = (n) => { const s = Math.sin(n) * 43758.5453; return s - Math.floor(s); };
+
+      // Ambient dust: two depth layers for parallax
+      const DUST = Array.from({ length: 64 }, (_, i) => {
+        const far = i % 3 !== 0;
+        return {
+          bx: hash(i * 12.9898) * W,
+          by: hash(i * 78.233 + 1.7) * H,
+          r: far ? 0.8 + hash(i * 3.1) * 1.0 : 1.4 + hash(i * 5.7) * 1.8,
+          ampX: far ? 10 + (i % 5) * 4 : 22 + (i % 4) * 8,
+          ampY: far ? 8 + (i % 4) * 3 : 16 + (i % 3) * 7,
+          phase: hash(i * 9.13) * TWO_PI,
+          tw: 1 + (i % 3), // integer twinkle cycles per loop => seamless
+          c: [C.gemini, C.gpt, C.claude, C.core][i % 4],
+          base: far ? 0.18 : 0.32,
+        };
+      });
+
+      // Pre-rendered deterministic film grain tile
+      const GRAIN = (() => {
+        const g = document.createElement('canvas');
+        g.width = g.height = 256;
+        const gx = g.getContext('2d');
+        const img = gx.createImageData(256, 256);
+        for (let i = 0; i < 256 * 256; i++) {
+          const v = Math.floor(hash(i * 0.7919 + 13.37) * 255);
+          img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
+          img.data[i * 4 + 3] = 255;
+        }
+        gx.putImageData(img, 0, 0);
+        return g;
+      })();
+
+      // --- Periodic math helpers (C1-continuous at u=0/1) — unchanged ---
+      const wrapU = (u) => ((u % 1) + 1) % 1;
+      function periodicDist(u, center) {
+        const d = Math.abs(wrapU(u) - wrapU(center));
+        return Math.min(d, 1 - d);
+      }
+      function periodicBump(u, center, halfWidth) {
+        const d = periodicDist(u, center);
+        if (d >= halfWidth) return 0;
+        return 0.5 * (1 + Math.cos((Math.PI * d) / halfWidth));
+      }
+      const easeInOutSine = (x) => 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, x))));
+      function cubicBezier(p0, p1, p2, p3, t) {
+        const mt = 1 - t, mt2 = mt * mt, t2 = t * t;
+        return {
+          x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
+          y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y,
+        };
+      }
+      const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t].map(Math.round);
+
+      function setTracking(px) { if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`; }
+
+      // --- Playback & recording state — unchanged logic ---
+      let backdropImg = null;
+      let isPlaying = true;
+      let isRecording = false;
+      let speed = 1.0;
+      let elapsedSec = 0;
+      let lastFrameNow = performance.now();
+
+      // ==================== DRAW LAYERS ====================
+
+      function drawBackdrop(u) {
+        ctx.fillStyle = '#06070b';
+        ctx.fillRect(0, 0, W, H);
+
+        if (backdropImg) {
+          const zoom = 1.02 + 0.008 * Math.sin(u * TWO_PI);
+          const dw = W * zoom, dh = H * zoom;
+          ctx.save();
+          ctx.globalAlpha = 0.78;
+          ctx.drawImage(backdropImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+          ctx.restore();
+        }
+
+        // Cool/warm split grade following the active stage
+        ctx.save();
+        ctx.globalCompositeOperation = 'soft-light';
+        const g = ctx.createLinearGradient(0, 0, W, 0);
+        g.addColorStop(0, rgba(C.gemini, 0.35));
+        g.addColorStop(0.5, 'rgba(10, 12, 20, 0.0)');
+        g.addColorStop(1, rgba(C.claude, 0.3));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+
+        // Deep vignette
+        const vig = ctx.createRadialGradient(CORE.x, CORE.y - 40, 220, CORE.x, CORE.y, 1150);
+        vig.addColorStop(0, 'rgba(5, 6, 10, 0.05)');
+        vig.addColorStop(0.6, 'rgba(5, 6, 10, 0.42)');
+        vig.addColorStop(1, 'rgba(3, 4, 7, 0.86)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      function drawDust(u) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const p of DUST) {
+          const x = p.bx + Math.cos(u * TWO_PI + p.phase) * p.ampX;
+          const y = p.by + Math.sin(u * TWO_PI + p.phase) * p.ampY;
+          const a = p.base * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(u * TWO_PI * p.tw + p.phase)));
+          const grd = ctx.createRadialGradient(x, y, 0, x, y, p.r * 4);
+          grd.addColorStop(0, rgba(p.c, a));
+          grd.addColorStop(1, rgba(p.c, 0));
+          ctx.fillStyle = grd;
+          ctx.beginPath();
+          ctx.arc(x, y, p.r * 4, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawHUD(u) {
+        ctx.save();
+        // Action-safe corner brackets (5% inset)
+        const m = 72, L = 26;
+        ctx.strokeStyle = rgba(C.ink, 0.22);
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]].forEach(([x, y, sx, sy]) => {
+          ctx.moveTo(x, y + sy * L); ctx.lineTo(x, y); ctx.lineTo(x + sx * L, y);
+        });
+        ctx.stroke();
+
+        // Corner metadata (static text => seamless)
+        ctx.font = `500 13px ${MONO}`;
+        setTracking(2.5);
+        ctx.fillStyle = rgba(C.ink, 0.38);
+        ctx.textAlign = 'left';
+        ctx.fillText('1920 × 1080  ·  60 FPS', m + 12, m + 22);
+        ctx.textAlign = 'right';
+        ctx.fillText('SEAMLESS LOOP  ·  6.00 S', W - m - 12, m + 22);
+
+        // Loop indicator: rotating arc segment (no fill-jump at the seam)
+        const lx = W - m - 12 - 8, ly = m + 48;
+        ctx.strokeStyle = rgba(C.ink, 0.12);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(lx, ly, 8, 0, TWO_PI); ctx.stroke();
+        ctx.strokeStyle = rgba(C.ink, 0.7);
+        ctx.beginPath(); ctx.arc(lx, ly, 8, u * TWO_PI - Math.PI / 2, u * TWO_PI - Math.PI / 2 + 1.6); ctx.stroke();
+        setTracking(0);
+        ctx.restore();
+      }
+
+      function drawTitle(u) {
+        ctx.save();
+        ctx.textAlign = 'center';
+
+        ctx.font = `500 13px ${MONO}`;
+        setTracking(6);
+        ctx.fillStyle = rgba(C.ink, 0.42);
+        ctx.fillText('MULTI · AI  RELAY  ENGINE', W / 2, 92);
+
+        ctx.font = `600 34px ${SANS}`;
+        setTracking(3);
+        ctx.fillStyle = rgba(C.ink, 0.95);
+        ctx.fillText('左右脚互蹬  ·  多模型协同', W / 2, 138);
+        setTracking(0);
+
+        // Hairline with traveling highlight (one pass per loop)
+        const x0 = 760, x1 = 1160, y = 160;
+        ctx.fillStyle = rgba(C.ink, 0.1);
+        ctx.fillRect(x0, y, x1 - x0, 1);
+        const hx = x0 + (x1 - x0) * u;
+        const hg = ctx.createLinearGradient(hx - 80, 0, hx + 80, 0);
+        hg.addColorStop(0, rgba(C.ink, 0));
+        hg.addColorStop(0.5, rgba(C.ink, 0.75));
+        hg.addColorStop(1, rgba(C.ink, 0));
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x0, y - 1, x1 - x0, 3); ctx.clip();
+        ctx.fillStyle = hg;
+        ctx.fillRect(hx - 80, y, 160, 1);
+        ctx.restore();
+        ctx.restore();
+      }
+
+      function strokeRoute(r) {
+        ctx.beginPath();
+        ctx.moveTo(r.from.x, r.from.y);
+        ctx.bezierCurveTo(r.c1.x, r.c1.y, r.c2.x, r.c2.y, r.to.x, r.to.y);
+      }
+
+      function drawRoutes(u) {
+        for (const r of ROUTES) {
+          const grad = ctx.createLinearGradient(r.from.x, r.from.y, r.to.x, r.to.y);
+          grad.addColorStop(0, rgba(r.cA, 0.3));
+          grad.addColorStop(1, rgba(r.cB, 0.3));
+
+          // Dotted base track (period 18 => -u*180 wraps exactly)
+          ctx.save();
+          strokeRoute(r);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1.5;
+          ctx.lineCap = 'round';
+          ctx.setLineDash([2, 16]);
+          ctx.lineDashOffset = -u * 180;
+          ctx.stroke();
+          ctx.restore();
+
+          // Active energy channel
+          const k = periodicBump(u, r.startU + r.spanU * 0.5, 0.18);
+          if (k > 0.01) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const ag = ctx.createLinearGradient(r.from.x, r.from.y, r.to.x, r.to.y);
+            ag.addColorStop(0, rgba(r.cA, 0.5 * k));
+            ag.addColorStop(1, rgba(r.cB, 0.5 * k));
+            strokeRoute(r);
+            ctx.strokeStyle = ag;
+            ctx.lineWidth = 1.5;
+            ctx.shadowColor = rgba(r.cA, 0.9);
+            ctx.shadowBlur = 18 * k;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
+      // Comet particles: bright head + tapered additive tail
+      function drawComets(u) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const r of ROUTES) {
+          const relU = wrapU(u - r.startU);
+          if (relU > r.spanU + 0.1) continue;
+
+          for (let s = 0; s < 3; s++) {
+            const headT = (relU - s * 0.028) / r.spanU;
+            if (headT < -0.25 || headT > 1.0) continue;
+            const life = Math.sin(Math.max(0, Math.min(1, headT)) * Math.PI);
+            const scale = s === 0 ? 1 : 0.6 - s * 0.12;
+            const TAIL = 22;
+
+            for (let j = TAIL; j >= 0; j--) {
+              const tt = headT - j * 0.012;
+              if (tt < 0 || tt > 1) continue;
+              const p = cubicBezier(r.from, r.c1, r.c2, r.to, easeInOutSine(tt));
+              const f = 1 - j / TAIL;
+              const col = mix(r.cA, r.cB, easeInOutSine(tt));
+              const rad = (1.2 + 5.5 * f * f) * scale;
+              ctx.fillStyle = rgba(col, life * f * f * 0.55);
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, rad, 0, TWO_PI);
+              ctx.fill();
+            }
+
+            if (headT >= 0 && headT <= 1) {
+              const hp = cubicBezier(r.from, r.c1, r.c2, r.to, easeInOutSine(headT));
+              const col = mix(r.cA, r.cB, easeInOutSine(headT));
+              const glow = ctx.createRadialGradient(hp.x, hp.y, 0, hp.x, hp.y, 34 * scale);
+              glow.addColorStop(0, rgba([255, 255, 255], 0.95 * life));
+              glow.addColorStop(0.18, rgba(col, 0.7 * life));
+              glow.addColorStop(1, rgba(col, 0));
+              ctx.fillStyle = glow;
+              ctx.beginPath();
+              ctx.arc(hp.x, hp.y, 34 * scale, 0, TWO_PI);
+              ctx.fill();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawNode(n, u) {
+        const e = periodicBump(u, n.centerU, 0.18);
+        const R = 84;
+
+        ctx.save();
+        ctx.translate(n.x, n.y);
+
+        // Soft bloom
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bloom = ctx.createRadialGradient(0, 0, R * 0.6, 0, 0, R * 2.6);
+        bloom.addColorStop(0, rgba(n.c, 0.1 + 0.32 * e));
+        bloom.addColorStop(1, rgba(n.c, 0));
+        ctx.fillStyle = bloom;
+        ctx.beginPath(); ctx.arc(0, 0, R * 2.6, 0, TWO_PI); ctx.fill();
+        ctx.restore();
+
+        // Precision tick ring (60 ticks; one full revolution per loop)
+        ctx.save();
+        ctx.rotate(u * TWO_PI * n.dir);
+        for (let i = 0; i < 60; i++) {
+          const a = (i / 60) * TWO_PI;
+          const major = i % 5 === 0;
+          const r0 = R + 18, r1 = R + (major ? 28 : 23);
+          ctx.strokeStyle = rgba(n.c, (major ? 0.5 : 0.22) * (0.5 + 0.5 * e) + 0.08);
+          ctx.lineWidth = major ? 1.6 : 1;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+          ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Signature effects
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        if (n.id === 'gemini' && e > 0.02) {
+          // Counter-rotating orbit arcs
+          for (let k = 0; k < 3; k++) {
+            ctx.save();
+            ctx.rotate(-u * TWO_PI * 2 + (k * TWO_PI) / 3);
+            ctx.strokeStyle = rgba(n.c, 0.7 * e);
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.arc(0, 0, R + 42, 0, 0.7); ctx.stroke();
+            ctx.restore();
+          }
+        } else if (n.id === 'gpt' && e > 0.02) {
+          // Radar sweep + expanding audit rings
+          ctx.save();
+          ctx.rotate(u * TWO_PI * 4);
+          const sweep = ctx.createLinearGradient(0, 0, R + 40, 0);
+          sweep.addColorStop(0, rgba(n.c, 0));
+          sweep.addColorStop(1, rgba(n.c, 0.35 * e));
+          ctx.fillStyle = sweep;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R + 40, -0.5, 0); ctx.closePath(); ctx.fill();
+          ctx.restore();
+          for (let k = 0; k < 2; k++) {
+            const prog = wrapU((u - 0.25) * 4 + k * 0.5);
+            ctx.strokeStyle = rgba(n.c, (1 - prog) * (1 - prog) * e * 0.75);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(0, 0, R + 10 + prog * 120, 0, TWO_PI); ctx.stroke();
+          }
+        } else if (n.id === 'claude' && e > 0.02) {
+          // Six-petal aesthetic bloom
+          ctx.save();
+          ctx.rotate(u * TWO_PI);
+          for (let k = 0; k < 6; k++) {
+            ctx.rotate(TWO_PI / 6);
+            const pg = ctx.createRadialGradient(R + 40, 0, 0, R + 40, 0, 26);
+            pg.addColorStop(0, rgba(n.c, 0.55 * e));
+            pg.addColorStop(1, rgba(n.c, 0));
+            ctx.fillStyle = pg;
+            ctx.beginPath(); ctx.ellipse(R + 40, 0, 26, 10, 0, 0, TWO_PI); ctx.fill();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+
+        // Glass body
+        const body = ctx.createRadialGradient(-R * 0.3, -R * 0.4, 8, 0, 0, R);
+        body.addColorStop(0, 'rgba(30, 34, 46, 0.96)');
+        body.addColorStop(1, 'rgba(10, 12, 18, 0.97)');
+        ctx.fillStyle = body;
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, TWO_PI); ctx.fill();
+
+        // Inner top highlight (glass sheen)
+        ctx.save();
+        ctx.beginPath(); ctx.arc(0, 0, R - 1, 0, TWO_PI); ctx.clip();
+        const sheen = ctx.createLinearGradient(0, -R, 0, R * 0.2);
+        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.09)');
+        sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sheen;
+        ctx.beginPath(); ctx.ellipse(0, -R * 0.45, R * 0.85, R * 0.55, 0, 0, TWO_PI); ctx.fill();
+        ctx.restore();
+
+        // Rim: hairline + energy glow
+        ctx.strokeStyle = rgba(n.c, 0.35 + 0.55 * e);
+        ctx.lineWidth = 1.5;
+        ctx.shadowColor = rgba(n.c, 0.9);
+        ctx.shadowBlur = 4 + 26 * e;
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, TWO_PI); ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(0, 0, R - 7, 0, TWO_PI); ctx.stroke();
+
+        // Typography: index / label / sub
+        ctx.textAlign = 'center';
+        ctx.font = `500 12px ${MONO}`;
+        setTracking(3);
+        ctx.fillStyle = rgba(n.c, 0.55 + 0.45 * e);
+        ctx.fillText(n.idx, 0, -26);
+
+        ctx.font = `600 27px ${SANS}`;
+        setTracking(4);
+        ctx.fillStyle = rgba(C.ink, 0.96);
+        ctx.fillText(n.label, 0, 8);
+
+        ctx.font = `400 14px ${SANS}`;
+        setTracking(1.5);
+        ctx.fillStyle = e > 0.3 ? rgba(n.c, 0.95) : rgba(C.ink, 0.45);
+        ctx.fillText(n.sub, 0, 36);
+        setTracking(0);
+
+        ctx.restore();
+      }
+
+      function drawCore(u) {
+        const e = periodicBump(u, 0.85, 0.2);
+        const R = 118 + e * 10;
+
+        ctx.save();
+        ctx.translate(CORE.x, CORE.y);
+
+        // Ambient bloom
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bloom = ctx.createRadialGradient(0, 0, R * 0.5, 0, 0, R * 2.8);
+        bloom.addColorStop(0, rgba(C.core, 0.08 + 0.25 * e));
+        bloom.addColorStop(1, rgba(C.core, 0));
+        ctx.fillStyle = bloom;
+        ctx.beginPath(); ctx.arc(0, 0, R * 2.8, 0, TWO_PI); ctx.fill();
+        ctx.restore();
+
+        // Spectral waveform ring: 120 hairlines, spatially periodic
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bars = 120;
+        ctx.rotate(u * TWO_PI);
+        for (let i = 0; i < bars; i++) {
+          const f = i / bars;
+          const a = f * TWO_PI;
+          const w1 = 0.5 + 0.5 * Math.sin(f * TWO_PI * 6 - u * TWO_PI * 3);
+          const w2 = 0.5 + 0.5 * Math.sin(f * TWO_PI * 11 + u * TWO_PI * 2);
+          const len = 6 + (w1 * 0.7 + w2 * 0.3) * (14 + 48 * e);
+          const col = f < 1 / 3 ? mix(C.gemini, C.gpt, f * 3) : f < 2 / 3 ? mix(C.gpt, C.claude, (f - 1 / 3) * 3) : mix(C.claude, C.gemini, (f - 2 / 3) * 3);
+          ctx.strokeStyle = rgba(col, 0.25 + 0.6 * e);
+          ctx.lineWidth = 1.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (R + 16), Math.sin(a) * (R + 16));
+          ctx.lineTo(Math.cos(a) * (R + 16 + len), Math.sin(a) * (R + 16 + len));
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Output shockwaves (two staggered)
+        if (e > 0.02) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (let k = 0; k < 2; k++) {
+            const p = wrapU((u - 0.72) * 3.5 - k * 0.35);
+            ctx.strokeStyle = rgba(C.core, (1 - p) * (1 - p) * e * 0.7);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(0, 0, R + 24 + p * 170, 0, TWO_PI); ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Core disc
+        const disc = ctx.createRadialGradient(-R * 0.25, -R * 0.35, 10, 0, 0, R);
+        disc.addColorStop(0, '#1d2130');
+        disc.addColorStop(0.75, '#0d0f17');
+        disc.addColorStop(1, '#08090e');
+        ctx.fillStyle = disc;
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, TWO_PI); ctx.fill();
+
+        // Glass sheen
+        ctx.save();
+        ctx.beginPath(); ctx.arc(0, 0, R - 1, 0, TWO_PI); ctx.clip();
+        const sheen = ctx.createLinearGradient(0, -R, 0, R * 0.1);
+        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+        sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sheen;
+        ctx.beginPath(); ctx.ellipse(0, -R * 0.5, R * 0.9, R * 0.55, 0, 0, TWO_PI); ctx.fill();
+        ctx.restore();
+
+        // Conic rim (rotating, seamless)
+        let rim;
+        if (ctx.createConicGradient) {
+          rim = ctx.createConicGradient(u * TWO_PI, 0, 0);
+          rim.addColorStop(0, rgba(C.gemini, 0.95));
+          rim.addColorStop(0.33, rgba(C.gpt, 0.95));
+          rim.addColorStop(0.66, rgba(C.claude, 0.95));
+          rim.addColorStop(1, rgba(C.gemini, 0.95));
+        } else {
+          rim = ctx.createLinearGradient(-R, -R, R, R);
+          rim.addColorStop(0, rgba(C.gemini, 0.95));
+          rim.addColorStop(0.5, rgba(C.gpt, 0.95));
+          rim.addColorStop(1, rgba(C.claude, 0.95));
+        }
+        ctx.strokeStyle = rim;
+        ctx.lineWidth = 2 + 1.5 * e;
+        ctx.shadowColor = rgba(C.core, 0.9);
+        ctx.shadowBlur = 10 + 24 * e;
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, TWO_PI); ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Inner orbit: rotating comet arc (replaces fill-progress => no jump at seam)
+        ctx.save();
+        ctx.rotate(u * TWO_PI - Math.PI / 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(0, 0, R - 16, 0, TWO_PI); ctx.stroke();
+        for (let j = 0; j < 24; j++) {
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.85 * (1 - j / 24)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.arc(0, 0, R - 16, -j * 0.05 - 0.05, -j * 0.05); ctx.stroke();
+        }
+        ctx.restore();
+
+        // Typography
+        ctx.textAlign = 'center';
+        ctx.font = `500 12px ${MONO}`;
+        setTracking(3);
+        ctx.fillStyle = rgba(C.core, 0.6 + 0.4 * e);
+        ctx.fillText('04', 0, -30);
+
+        ctx.font = `600 32px ${SANS}`;
+        setTracking(6);
+        ctx.fillStyle = rgba(C.ink, 0.97);
+        ctx.fillText('OUTPUT', 3, 8);
+
+        ctx.font = `500 12px ${MONO}`;
+        setTracking(2.5);
+        ctx.fillStyle = rgba(C.ink, 0.45);
+        ctx.fillText('1080P · 60 · LOOP', 0, 36);
+        setTracking(0);
+
+        ctx.restore();
+      }
+
+      function drawFooter(u) {
+        const stages = [
+          { idx: '01', label: 'GEMINI  拆解优化', c: C.gemini, center: 0.125 },
+          { idx: '02', label: 'GPT-6  逻辑审查', c: C.gpt, center: 0.375 },
+          { idx: '03', label: 'CLAUDE  审美精修', c: C.claude, center: 0.625 },
+          { idx: '04', label: 'CORE  成片回流', c: C.core, center: 0.875 },
+        ];
+        const x0 = 300, step = 440, y = 1010, bw = 300;
+
+        ctx.save();
+        for (let i = 0; i < stages.length; i++) {
+          const s = stages[i];
+          const a = periodicBump(u, s.center, 0.16);
+          const x = x0 + i * step;
+
+          ctx.textAlign = 'left';
+          ctx.font = `500 12px ${MONO}`;
+          setTracking(2);
+          ctx.fillStyle = rgba(s.c, 0.4 + 0.6 * a);
+          ctx.fillText(s.idx, x - bw / 2, y);
+
+          ctx.font = `${a > 0.3 ? 600 : 400} 15px ${SANS}`;
+          setTracking(1.5);
+          ctx.fillStyle = rgba(C.ink, 0.35 + 0.6 * a);
+          ctx.fillText(s.label, x - bw / 2 + 34, y);
+          setTracking(0);
+
+          // Hairline track + stage fill
+          ctx.fillStyle = rgba(C.ink, 0.08);
+          ctx.fillRect(x - bw / 2, y + 16, bw, 1);
+          const local = Math.max(0, Math.min(1, (wrapU(u - (s.center - 0.125)) / 0.25)));
+          const inStage = wrapU(u - (s.center - 0.125)) < 0.25;
+          if (inStage) {
+            ctx.fillStyle = rgba(s.c, 0.9);
+            ctx.fillRect(x - bw / 2, y + 16, bw * local, 1);
+          }
+          ctx.fillStyle = rgba(s.c, 0.2 * a);
+          ctx.fillRect(x - bw / 2, y + 15, bw, 3);
+        }
+        ctx.restore();
+      }
+
+      function drawGrain(u) {
+        // Integer-stepped offsets from u => frame u=0 equals frame u=1
+        const step = Math.floor(u * 24) % 24;
+        const ox = (step * 73) % 256, oy = (step * 151) % 256;
+        ctx.save();
+        ctx.globalAlpha = 0.045;
+        ctx.globalCompositeOperation = 'overlay';
+        const pat = ctx.createPattern(GRAIN, 'repeat');
+        ctx.translate(-ox, -oy);
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, 0, W + 256, H + 256);
+        ctx.restore();
+      }
+
+      function renderAt(sec) {
+        const t = ((sec % DURATION) + DURATION) % DURATION;
+        const u = t / DURATION; // u = (t % 6) / 6 — unchanged
+
+        drawBackdrop(u);
+        drawDust(u);
+        drawRoutes(u);
+        drawComets(u);
+        for (const n of NODES) drawNode(n, u);
+        drawCore(u);
+        drawTitle(u);
+        drawHUD(u);
+        drawFooter(u);
+        drawGrain(u);
+
+        timeReadout.textContent = `${t.toFixed(2)} / ${DURATION.toFixed(2)}s`;
+        scrubberFill.style.width = `${(u * 100).toFixed(2)}%`;
+        if (u < 0.25) phasePill.textContent = '01 · GEMINI';
+        else if (u < 0.5) phasePill.textContent = '02 · GPT-6';
+        else if (u < 0.75) phasePill.textContent = '03 · CLAUDE';
+        else phasePill.textContent = '04 · OUTPUT';
+      }
+
+      function tick(now) {
+        const dt = Math.min(0.1, (now - lastFrameNow) / 1000);
+        lastFrameNow = now;
+        if (isPlaying) {
+          elapsedSec = (elapsedSec + dt * (isRecording ? 1.0 : speed)) % DURATION;
+        }
+        renderAt(elapsedSec);
+        requestAnimationFrame(tick);
+      }
+
+      // --- Controls — unchanged behaviour ---
+      btnToggle.addEventListener('click', () => {
+        if (isRecording) return;
+        isPlaying = !isPlaying;
+        btnToggle.textContent = isPlaying ? '暂停' : '播放';
+      });
+      btnRestart.addEventListener('click', () => {
+        if (isRecording) return;
+        elapsedSec = 0;
+        renderAt(0);
+      });
+      speedSelect.addEventListener('change', (e) => { speed = parseFloat(e.target.value) || 1.0; });
+      scrubber.addEventListener('click', (e) => {
+        if (isRecording) return;
+        const rect = scrubber.getBoundingClientRect();
+        elapsedSec = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * DURATION;
+        renderAt(elapsedSec);
+      });
+
+      // --- 6.0s 1080p WebM recorder — unchanged ---
+      btnExport.addEventListener('click', () => {
+        if (isRecording) return;
+        if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+          statusMsg.textContent = '当前浏览器不支持 MediaRecorder / captureStream 导出。';
+          return;
+        }
+        const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+
+        isRecording = true;
+        isPlaying = true;
+        elapsedSec = 0;
+        lastFrameNow = performance.now();
+        renderAt(0);
+
+        btnExport.disabled = btnToggle.disabled = btnRestart.disabled = speedSelect.disabled = true;
+        recBadge.classList.add('active');
+        recText.textContent = 'REC · 6.0s · 1080p · 8 Mbps';
+        statusMsg.textContent = '录制中：请保持窗口在前台，6 秒后自动下载。';
+
+        const stream = canvas.captureStream(60);
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 8_000_000 });
+        recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'ai-relay-6s-1080p.webm';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+          isRecording = false;
+          btnExport.disabled = btnToggle.disabled = btnRestart.disabled = speedSelect.disabled = false;
+          recBadge.classList.remove('active');
+          statusMsg.textContent = `导出完成：ai-relay-6s-1080p.webm（${(blob.size / 1024 / 1024).toFixed(2)} MB），可直接导入达芬奇。`;
+        };
+        recorder.start();
+        setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, DURATION * 1000);
+      });
+
+      // --- Boot after backdrop decodes — unchanged ---
+      async function boot() {
+        try {
+          if (window.BACKDROP_DATA_URI) {
+            const img = new Image();
+            img.src = window.BACKDROP_DATA_URI;
+            await img.decode();
+            backdropImg = img;
+            statusMsg.textContent = '底图就绪 · 1920×1080 · 6s 无缝循环运行中';
+          } else {
+            statusMsg.textContent = '未检测到底图，使用纯色背景运行。';
+          }
+        } catch (err) {
+          statusMsg.textContent = '底图解码失败，已降级为深色画布。';
+        }
+        btnExport.disabled = false;
+        lastFrameNow = performance.now();
+        requestAnimationFrame(tick);
+      }
+      boot();
+    })();
+  </script>
+</body>
+</html>
